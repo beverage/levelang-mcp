@@ -29,6 +29,15 @@ def _sanitize_text(text: str) -> str:
     return text.strip()
 
 
+# Target languages with a sentence breakdown: the backend's analyzer is French.
+BREAKDOWN_LANGUAGES = frozenset({"fra"})
+
+
+def _breakdown_language(code: str) -> bool:
+    """Whether the backend can break a translation into this language down."""
+    return code.strip().lower() in BREAKDOWN_LANGUAGES
+
+
 settings = get_settings()
 
 mcp = FastMCP(
@@ -59,6 +68,7 @@ async def translate(
     mood: str = "casual",
     mode: str | None = None,
     model: str | None = None,
+    breakdown: bool = True,
 ) -> str:
     """Translate text to a target language at a specific proficiency level.
 
@@ -70,6 +80,11 @@ async def translate(
     Also supports same-language transformation: pass the same target_language
     as the source (or omit source_language entirely) to rewrite text at a
     different proficiency level within one language.
+
+    French translations come with their sentence breakdown: the sentence cut
+    into chunks, the English each chunk renders, and a table of its units with
+    dictionary form, part of speech, tense, and any role, trigger, or
+    expletive flag.
 
     Args:
         text: The text to translate (any length, any source language)
@@ -85,21 +100,29 @@ async def translate(
         model: LLM model to use for translation (e.g. gemini-2.5-flash,
             mistral-small-2603, gpt-4.1-nano). If omitted, uses the
             system default model.
+        breakdown: French only. On by default: the request asks for the
+            sentence breakdown, which adds the groups and align lines to the
+            prompt and turns the transliteration on. Set false to get the
+            translation exactly as a reader without the breakdown does, for
+            example when tuning a prompt. Ignored for other languages.
 
     Returns:
         The translated text with metadata about the translation.
     """
+    sanitized = _sanitize_text(text)
+    asked = breakdown and _breakdown_language(target_language)
     try:
         result = await levelang.translate(
-            text=_sanitize_text(text),
+            text=sanitized,
             source_language_code=source_language,
             target_language_code=target_language,
             level=level,
             mood=mood,
             mode=mode,
             model=model,
+            include_groups=True if asked else None,
         )
-        return format_translation(result)
+        return format_translation(result, source_text=sanitized, breakdown_asked=asked)
     except httpx.HTTPStatusError as e:
         if e.response.status_code == 422:
             detail = e.response.json().get("detail", "Validation error")

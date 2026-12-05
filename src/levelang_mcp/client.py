@@ -62,9 +62,15 @@ class LevelangClient:
         source_language_code: str | None = None,
         mode: str | None = None,
         model: str | None = None,
+        include_groups: bool | None = None,
     ) -> dict[str, Any]:
-        """Call POST /translate and return the response dict."""
-        body: dict[str, str] = {
+        """Call POST /translate and return the response dict.
+
+        ``include_groups`` asks for the French sentence breakdown. A service key
+        has no plan, so asking is enough; it is left out of the body when None,
+        so the request matches a client that shows no breakdown.
+        """
+        body: dict[str, Any] = {
             "text": text,
             "target_language_code": target_language_code,
             "level": level,
@@ -76,6 +82,8 @@ class LevelangClient:
             body["mode"] = mode
         if model is not None:
             body["model"] = model
+        if include_groups is not None:
+            body["include_groups"] = include_groups
         response = await self._client.post(
             f"{self.base_url}/translate",
             headers=self._headers(),

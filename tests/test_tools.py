@@ -6,7 +6,12 @@ from unittest.mock import AsyncMock, patch
 
 import httpx
 
-from sample_data import SAMPLE_LANGUAGES_RESPONSE, SAMPLE_TRANSLATION_RESPONSE
+from sample_data import (
+    SAMPLE_BREAKDOWN_SOURCE,
+    SAMPLE_LANGUAGES_RESPONSE,
+    SAMPLE_TRANSLATION_RESPONSE,
+    SAMPLE_TRANSLATION_WITH_BREAKDOWN,
+)
 
 
 class TestSanitizeText:
@@ -81,7 +86,49 @@ class TestTranslateTool:
             mood="formal",
             mode="spoken",
             model=None,
+            include_groups=None,
         )
+
+    @patch("levelang_mcp.server.levelang")
+    async def test_translate_asks_for_the_breakdown_in_french(self, mock_client):
+        mock_client.translate = AsyncMock(
+            return_value=SAMPLE_TRANSLATION_WITH_BREAKDOWN
+        )
+        from levelang_mcp.server import translate
+
+        result = await translate(SAMPLE_BREAKDOWN_SOURCE, "fra", "intermediate")
+        assert mock_client.translate.call_args.kwargs["include_groups"] is True
+        # The English spans are cut from the text as sent.
+        assert '"I struggled to"' in result
+
+    @patch("levelang_mcp.server.levelang")
+    async def test_translate_breakdown_off(self, mock_client):
+        mock_client.translate = AsyncMock(return_value=SAMPLE_TRANSLATION_RESPONSE)
+        from levelang_mcp.server import translate
+
+        result = await translate("Hello", "fra", "beginner", breakdown=False)
+        assert mock_client.translate.call_args.kwargs["include_groups"] is None
+        assert "Breakdown" not in result
+
+    @patch("levelang_mcp.server.levelang")
+    async def test_translate_says_when_an_asked_breakdown_is_missing(self, mock_client):
+        mock_client.translate = AsyncMock(return_value=SAMPLE_TRANSLATION_RESPONSE)
+        from levelang_mcp.server import translate
+
+        result = await translate("Hello", "FRA ", "beginner")
+        assert mock_client.translate.call_args.kwargs["include_groups"] is True
+        assert "Breakdown: none." in result
+
+    @patch("levelang_mcp.server.levelang")
+    async def test_translate_compare_never_asks_for_the_breakdown(self, mock_client):
+        mock_client.get_language = AsyncMock(
+            return_value=SAMPLE_LANGUAGES_RESPONSE["languages"][0]
+        )
+        mock_client.translate = AsyncMock(return_value=SAMPLE_TRANSLATION_RESPONSE)
+        from levelang_mcp.server import translate_compare
+
+        await translate_compare("Hello", "fra", levels=["beginner"])
+        assert "include_groups" not in mock_client.translate.call_args.kwargs
 
     @patch("levelang_mcp.server.levelang")
     async def test_translate_defaults_source_to_none(self, mock_client):

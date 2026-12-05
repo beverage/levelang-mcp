@@ -104,6 +104,39 @@ class TestTranslate:
         assert "mode" not in body
 
     @respx.mock
+    async def test_translate_sends_include_groups_when_asked(
+        self, client: LevelangClient
+    ):
+        route = respx.post(f"{BASE_URL}/translate").mock(
+            return_value=httpx.Response(200, json=SAMPLE_TRANSLATION_RESPONSE)
+        )
+        await client.translate(
+            text="Test",
+            target_language_code="fra",
+            level="beginner",
+            mood="casual",
+            include_groups=True,
+        )
+        body = json.loads(route.calls[0].request.content)
+        assert body["include_groups"] is True
+
+    @respx.mock
+    async def test_translate_omits_include_groups_when_none(
+        self, client: LevelangClient
+    ):
+        route = respx.post(f"{BASE_URL}/translate").mock(
+            return_value=httpx.Response(200, json=SAMPLE_TRANSLATION_RESPONSE)
+        )
+        await client.translate(
+            text="Test",
+            target_language_code="fra",
+            level="beginner",
+            mood="casual",
+        )
+        body = json.loads(route.calls[0].request.content)
+        assert "include_groups" not in body
+
+    @respx.mock
     async def test_translate_omits_source_when_none(self, client: LevelangClient):
         route = respx.post(f"{BASE_URL}/translate").mock(
             return_value=httpx.Response(200, json=SAMPLE_TRANSLATION_RESPONSE)

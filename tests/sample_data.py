@@ -42,6 +42,95 @@ SAMPLE_TRANSLATION_WITH_TRANSLIT = {
     "session_id": None,
 }
 
+# The breakdown plan's own example (levelang-docs/plans/2026-11-30-french-sentence-breakdown.md,
+# "What the breakdown is"), with one chunk respelled.
+SAMPLE_BREAKDOWN_SOURCE = "I struggled to find a flat, so I went through an agency."
+
+SAMPLE_TRANSLATION_WITH_BREAKDOWN = {
+    "translation": "J'ai eu du mal à trouver un appartement, du coup je suis passé par une agence.",
+    "transliteration": "zhay oo dew mahl ah troo-VAY uhn ah-par-tuh-MAHN",
+    "transcription": None,
+    "breakdown": {
+        "units": [
+            {
+                "spans": [[0, 2]],
+                "kind": "word",
+                "lemma": "je",
+                "pos": "pron",
+                "role": "subject",
+            },
+            {
+                "spans": [[2, 16]],
+                "kind": "expression",
+                "lemma": "avoir du mal",
+                "pos": "verb",
+                "tense": "indicatif.passe_compose",
+                "person": "1s",
+            },
+            {
+                "spans": [[17, 24]],
+                "kind": "word",
+                "lemma": "trouver",
+                "pos": "verb",
+                "verb_form": "infinitive",
+            },
+            {"spans": [[25, 27]], "kind": "word", "lemma": "un", "pos": "article"},
+            {
+                "spans": [[28, 39]],
+                "kind": "word",
+                "lemma": "appartement",
+                "pos": "noun",
+            },
+            {
+                "spans": [[41, 48]],
+                "kind": "expression",
+                "lemma": "du coup",
+                "pos": "adv",
+            },
+            {
+                "spans": [[49, 51]],
+                "kind": "word",
+                "lemma": "je",
+                "pos": "pron",
+                "role": "subject",
+            },
+            {
+                "spans": [[52, 62]],
+                "kind": "grammar",
+                "lemma": "passer",
+                "pos": "verb",
+                "tense": "indicatif.passe_compose",
+                "person": "1s",
+            },
+            {"spans": [[63, 66]], "kind": "word", "lemma": "par", "pos": "prep"},
+            {"spans": [[67, 70]], "kind": "word", "lemma": "un", "pos": "article"},
+            {"spans": [[71, 77]], "kind": "word", "lemma": "agence", "pos": "noun"},
+        ],
+        "chunks": [
+            {"span": [0, 16], "units": [0, 1], "eng": [[0, 14]]},
+            {"span": [17, 24], "units": [2], "eng": [[15, 19]], "tr": [20, 28]},
+            {"span": [25, 39], "units": [3, 4], "eng": [[20, 26]]},
+            {"span": [41, 48], "units": [5], "eng": [[28, 30]]},
+            {"span": [49, 62], "units": [6, 7], "eng": [[31, 37]]},
+            {"span": [63, 66], "units": [8], "eng": [[38, 45]]},
+            {"span": [67, 77], "units": [9, 10], "eng": [[46, 55]]},
+        ],
+        "expressions": "marked",
+        "alignment": "marked",
+    },
+    "metadata": {
+        "source_language": "English",
+        "target_language": "French",
+        "level": "intermediate",
+        "mood": "Casual",
+        "mode": "Written",
+        "provider": "openai",
+        "model": "example-model",
+        "processing_time_ms": 1500,
+    },
+    "session_id": None,
+}
+
 SAMPLE_LANGUAGES_RESPONSE = {
     "languages": [
         {

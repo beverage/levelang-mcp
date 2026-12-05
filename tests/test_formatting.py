@@ -2,14 +2,20 @@
 
 from __future__ import annotations
 
+import copy
+import unicodedata
+
 from sample_data import (
+    SAMPLE_BREAKDOWN_SOURCE,
     SAMPLE_LANGUAGES_RESPONSE,
     SAMPLE_SINGLE_LANGUAGE,
     SAMPLE_TRANSLATION_RESPONSE,
+    SAMPLE_TRANSLATION_WITH_BREAKDOWN,
     SAMPLE_TRANSLATION_WITH_TRANSLIT,
 )
 
 from levelang_mcp.formatting import (
+    format_breakdown,
     format_comparison,
     format_language_detail,
     format_language_list,
@@ -25,6 +31,12 @@ class TestFormatTranslation:
         assert "Mood: Casual" in result
         assert "Provider: gemini / gemini-2.5-flash-lite" in result
         assert "Processing time: 800ms" in result
+
+    def test_processing_time_rounded_to_whole_ms(self):
+        response = copy.deepcopy(SAMPLE_TRANSLATION_RESPONSE)
+        response["metadata"]["processing_time_ms"] = 4591.03832000494
+        result = format_translation(response)
+        assert "Processing time: 4591ms" in result
 
     def test_transliteration_omitted_when_null(self):
         result = format_translation(SAMPLE_TRANSLATION_RESPONSE)
@@ -72,6 +84,129 @@ class TestFormatTranslation:
         }
         result = format_translation(response)
         assert result == "Translation: Bonjour"
+
+    def test_no_breakdown_line_when_not_asked(self):
+        result = format_translation(SAMPLE_TRANSLATION_RESPONSE)
+        assert "Breakdown" not in result
+
+    def test_breakdown_missing_when_asked(self):
+        result = format_translation(SAMPLE_TRANSLATION_RESPONSE, breakdown_asked=True)
+        assert "Breakdown: none." in result
+
+    def test_breakdown_printed_after_metadata(self):
+        result = format_translation(
+            SAMPLE_TRANSLATION_WITH_BREAKDOWN, source_text=SAMPLE_BREAKDOWN_SOURCE
+        )
+        assert result.index("Processing time") < result.index("Breakdown:")
+        assert "Breakdown: expressions marked, alignment marked" in result
+
+
+class TestFormatBreakdown:
+    def _lines(
+        self, response=SAMPLE_TRANSLATION_WITH_BREAKDOWN, source=SAMPLE_BREAKDOWN_SOURCE
+    ):
+        return format_breakdown(
+            response["breakdown"],
+            response["translation"],
+            source_text=source,
+            transliteration=response["transliteration"],
+        )
+
+    def test_sentence_with_chunks_bracketed(self):
+        lines = self._lines()
+        assert lines[1] == (
+            "  [J'ai eu du mal à] [trouver] [un appartement], [du coup] "
+            "[je suis passé] [par] [une agence]."
+        )
+
+    def test_each_chunk_with_its_english(self):
+        text = "\n".join(self._lines())
+        assert '1. J\'ai eu du mal à — "I struggled to"  (units 0, 1)' in text
+        assert '3. un appartement — "a flat"  (units 3, 4)' in text
+        assert '7. une agence — "an agency"  (units 9, 10)' in text
+
+    def test_chunk_respelling(self):
+        text = "\n".join(self._lines())
+        assert '2. trouver — "find" · troo-VAY  (units 2)' in text
+
+    def test_english_spans_without_source(self):
+        text = "\n".join(self._lines(source=None))
+        assert "1. J'ai eu du mal à — (English at [[0, 14]])" in text
+
+    def test_unit_table(self):
+        lines = self._lines()
+        header = lines.index("  Units:")
+        rows = lines[header + 1 :]
+        assert rows[0].split() == ["#", "text", "kind", "lemma", "pos", "notes"]
+        assert rows[1].split() == ["0", "J'", "word", "je", "pron", "role=subject"]
+        assert rows[2].split() == [
+            "1",
+            "ai",
+            "eu",
+            "du",
+            "mal",
+            "à",
+            "expression",
+            "avoir",
+            "du",
+            "mal",
+            "verb",
+            "indicatif.passe_compose",
+            "1s",
+        ]
+        assert rows[3].split()[-1] == "infinitive"
+        assert rows[11].split() == ["10", "agence", "word", "agence", "noun"]
+
+    def test_chunk_without_pair_and_untranslated_chunk(self):
+        response = copy.deepcopy(SAMPLE_TRANSLATION_WITH_BREAKDOWN)
+        chunks = response["breakdown"]["chunks"]
+        del chunks[3]["eng"]
+        chunks[5]["eng"] = []
+        chunks[4]["eng_differs"] = True
+        text = "\n".join(self._lines(response))
+        assert "4. du coup — (no pair)" in text
+        assert "6. par — (not translated)" in text
+        assert '5. je suis passé — "I went" · English tense differs' in text
+
+    def test_notes_for_subject_trigger_expletive_and_split_spans(self):
+        breakdown = {
+            "units": [
+                {
+                    "spans": [[0, 2], [10, 13]],
+                    "kind": "grammar",
+                    "lemma": "ne pas",
+                    "pos": "adv",
+                },
+                {
+                    "spans": [[3, 9]],
+                    "kind": "word",
+                    "lemma": "partir",
+                    "pos": "verb",
+                    "tense": "subjonctif.present",
+                    "subject": 2,
+                    "trigger": "avant que",
+                    "expletive": True,
+                    "reflexive": False,
+                },
+                {"spans": [[14, 16]], "kind": "word", "lemma": "il", "pos": "pron"},
+            ],
+            "chunks": [],
+            "expressions": "unavailable",
+            "alignment": "unavailable",
+        }
+        lines = format_breakdown(breakdown, "ne partir pas il")
+        assert lines[0] == "Breakdown: expressions unavailable, alignment unavailable"
+        text = "\n".join(lines)
+        assert "ne … pas" in text
+        assert "subjonctif.present subject=#2 il trigger=avant que expletive" in text
+        assert "reflexive" not in text
+
+    def test_spans_count_nfc_code_points(self):
+        response = copy.deepcopy(SAMPLE_TRANSLATION_WITH_BREAKDOWN)
+        response["translation"] = unicodedata.normalize("NFD", response["translation"])
+        lines = self._lines(response)
+        assert "[je suis passé]" in lines[1]
+        assert "[une agence]." in lines[1]
 
 
 class TestFormatLanguageList:
