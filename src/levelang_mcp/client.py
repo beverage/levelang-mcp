@@ -93,6 +93,42 @@ class LevelangClient:
         result: dict[str, Any] = response.json()
         return result
 
+    async def lookup_word(
+        self,
+        text: str,
+        span: tuple[int, int],
+        level: str,
+        mood: str,
+        mode: str,
+        english: str | None = None,
+        group: dict[str, str] | None = None,
+    ) -> tuple[dict[str, Any], str | None]:
+        """Call POST /words/lookup: the word card for one tapped chunk of French.
+
+        Returns the card and the response's Server-Timing header (each stage's
+        milliseconds), or None when the backend sent none.
+        """
+        body: dict[str, Any] = {
+            "language": "fra",
+            "text": text,
+            "chunk": {"span": list(span)},
+            "level": level,
+            "mood": mood,
+            "mode": mode,
+        }
+        if english:
+            body["english"] = english
+        if group is not None:
+            body["group"] = group
+        response = await self._client.post(
+            f"{self.base_url}/words/lookup",
+            headers=self._headers(),
+            json=body,
+        )
+        response.raise_for_status()
+        card: dict[str, Any] = response.json()
+        return card, response.headers.get("server-timing")
+
     async def get_languages(self) -> dict[str, Any]:
         """Call GET /languages/details and return full language configs."""
         response = await self._client.get(

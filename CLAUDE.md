@@ -28,7 +28,7 @@ src/levelang_mcp/
 
 - `client.py` — Makes HTTP calls to the backend. Must stay in sync with backend API endpoints and response schemas.
 - `formatting.py` — Formats backend JSON into human-readable text for the LLM. Must stay in sync with the backend translate response schema.
-- `server.py` — Defines MCP tools (`translate`, `translate_compare`, `list_languages`) and resources (`levelang://languages`).
+- `server.py` — Defines MCP tools (`translate`, `translate_compare`, `list_languages`, `lookup`) and resources (`levelang://languages`). `lookup` calls the backend's `POST /words/lookup` and prints its `Server-Timing` header; its formatting must stay in sync with the word card schema (`levelang-backend/src/schemas/words.py`).
 
 ## Configuration
 

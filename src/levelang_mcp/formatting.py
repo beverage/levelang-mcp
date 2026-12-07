@@ -393,3 +393,167 @@ def format_comparison(
         lines.append("")
 
     return "\n".join(lines).rstrip()
+
+
+# ---------------------------------------------------------------------------
+# Word card (French)
+# ---------------------------------------------------------------------------
+
+# Why a unit has no Here, in words (the backend's `why` codes).
+_WHY = {
+    "one_meaning": "one meaning: nothing to pick",
+    "below_threshold": "the pick was unsure (below the threshold)",
+    "not_checked": "not checked: the pick or the gloss failed, or wasn't sent",
+    "no_fit": "no sense fits (role table)",
+    "not_picked": "not picked: the pick never sees this kind of word",
+    "in_expression": "a word of the expression above",
+    "negation": "a negation: a grammar note, no entry",
+    "not_looked_up": "not looked up: a name or a number",
+    "no_entry": "no entry and no gloss",
+}
+_GENDER = {"m": "masculine", "f": "feminine"}
+# An entry's senses past this many are counted, not printed.
+_MAX_SENSES = 40
+
+
+def _senses(entry: dict[str, Any]) -> list[tuple[int, dict[str, Any], dict[str, Any]]]:
+    """Every sense of an entry, numbered across its readings: (n, reading, sense)."""
+    out = []
+    n = 0
+    for reading in entry.get("readings") or []:
+        for sense in reading.get("senses") or []:
+            n += 1
+            out.append((n, reading, sense))
+    return out
+
+
+def _sense_text(sense: dict[str, Any]) -> str:
+    parts = []
+    if sense.get("tags"):
+        parts.append(f"[{', '.join(sense['tags'])}]")
+    if sense.get("parent"):
+        parts.append(f"({sense['parent']})")
+    parts.append(str(sense.get("gloss", "")))
+    return " ".join(parts)
+
+
+def _find_sense(
+    entries: list[dict[str, Any]], sense_id: str
+) -> tuple[dict[str, Any], int, dict[str, Any]] | None:
+    for entry in entries:
+        for n, _reading, sense in _senses(entry):
+            if sense.get("id") == sense_id:
+                return entry, n, sense
+    return None
+
+
+def _here_line(unit: dict[str, Any], entries: list[dict[str, Any]]) -> str:
+    here = unit.get("here")
+    if here is None:
+        why = str(unit.get("why") or "")
+        return f"Here: none — {_WHY.get(why, why or 'no reason given')}"
+    if here.get("sense") is None:
+        return f'Here: "{here.get("gloss", "")}" — written for this tap, not stored'
+    found = _find_sense(entries, here["sense"])
+    if found is None:
+        what = f"sense {here['sense']} (not in the entries shown)"
+    else:
+        entry, n, sense = found
+        what = f"{entry['lemma']} {n}. {_sense_text(sense)}"
+    if here.get("by") == "rule":
+        return f"Here: {what} — by rule"
+    return f"Here: {what} — picked, p {float(here.get('p', 0.0)):.2f}"
+
+
+def _entry_lines(
+    entry: dict[str, Any], here_sense: str | None, indent: str
+) -> list[str]:
+    readings = entry.get("readings") or []
+    sources = sorted({str(r.get("source", "?")) for r in readings})
+    lines = [f"{indent}{entry['lemma']} ({entry['pos']}) · {', '.join(sources)}"]
+    senses = _senses(entry)
+    several = len(readings) > 1
+    last_reading: dict[str, Any] | None = None
+    for n, reading, sense in senses[:_MAX_SENSES]:
+        if several and reading is not last_reading:
+            head = [f"reading {readings.index(reading) + 1}"]
+            genders = [_GENDER.get(g, g) for g in reading.get("gender") or []]
+            if genders:
+                head.append(" or ".join(genders))
+            if reading.get("ipa"):
+                head.append(str(reading["ipa"]))
+            lines.append(f"{indent}  {', '.join(head)}:")
+            last_reading = reading
+        mark = "▸" if here_sense is not None and sense.get("id") == here_sense else " "
+        extra = "" if sense.get("pick", True) else "  (kept out of the pick)"
+        lines.append(f"{indent}  {mark} {n}. {_sense_text(sense)}{extra}")
+    if len(senses) > _MAX_SENSES:
+        lines.append(f"{indent}    … {len(senses) - _MAX_SENSES} more senses")
+    return lines
+
+
+def _card_unit_lines(unit: dict[str, Any], text: str, indent: str) -> list[str]:
+    form = _cut(text, unit.get("spans") or [])
+    head = f"{indent}[{form}] {unit.get('lemma', '')}"
+    if unit.get("pos"):
+        head += f" ({unit['pos']})"
+    if unit.get("kind") and unit["kind"] != "word":
+        head += f" · {unit['kind']}"
+    lines = [head]
+    entries = [e for e in [unit.get("entry"), *(unit.get("also") or [])] if e]
+    if unit.get("negation"):
+        lines.append(f"{indent}  Note: {unit['negation']}")
+    lines.append(f"{indent}  {_here_line(unit, entries)}")
+    here = unit.get("here") or {}
+    for number, entry in enumerate(entries):
+        if number == 1:
+            lines.append(f"{indent}  Also opened:")
+        lines.extend(_entry_lines(entry, here.get("sense"), indent + "  "))
+    for word in unit.get("words") or []:
+        lines.extend(_card_unit_lines(word, text, indent + "    "))
+    return lines
+
+
+def _server_timing(header: str | None) -> str | None:
+    """'read;dur=12.0, pick;dur=240.5' as 'read 12 ms · pick 240 ms'."""
+    if not header:
+        return None
+    parts = []
+    for item in header.split(","):
+        name, _, rest = item.strip().partition(";")
+        dur = rest.partition("dur=")[2]
+        try:
+            parts.append(f"{name} {float(dur):.0f} ms")
+        except ValueError:
+            continue
+    return " · ".join(parts) or None
+
+
+def format_word_card(
+    card: dict[str, Any],
+    text: str,
+    server_timing: str | None = None,
+    round_trip_ms: float | None = None,
+) -> str:
+    """The word card as lines: the tapped chunk in its sentence, then each unit with its
+    Here (or why it has none), the entry's senses numbered with Here marked, any other
+    entries the lookup opened, and an expression's words; then where the time went."""
+    text = _nfc(text)
+    start, end = card["chunk"]["span"]
+    lines = [
+        f"Word card (schema {card.get('schema_version', '?')}): "
+        f"{text[:start]}[{text[start:end]}]{text[end:]}"
+    ]
+    units = card.get("units") or []
+    if not units:
+        lines.append("  No units in this chunk.")
+    for unit in units:
+        lines.append("")
+        lines.extend(_card_unit_lines(unit, text, "  "))
+    lines.append("")
+    timing = _server_timing(server_timing)
+    if timing:
+        lines.append(f"Server time: {timing}")
+    if round_trip_ms is not None:
+        lines.append(f"Round trip: {round_trip_ms:.0f} ms")
+    return "\n".join(lines).rstrip()

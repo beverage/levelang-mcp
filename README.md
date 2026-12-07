@@ -15,6 +15,7 @@ An [MCP](https://modelcontextprotocol.io/) server that exposes the [levelang.app
 - **Multi-Language Support** — French, German, Italian, Mandarin Chinese, Cantonese, Japanese, with transliteration where applicable
 - **Mood Control** — Casual and formal translation styles, plus honorific (keigo) for Japanese
 - **Language Discovery** — Query available languages, levels, and moods dynamically from the backend
+- **Word Card (French)** — `lookup` opens the card for a chunk of a French sentence: each unit's dictionary entry, the meaning it has in this sentence, and the time each stage took
 - **MCP Resources** — `levelang://languages` and `levelang://languages/{code}` for pulling language configs into context
 - **Stateless Wrapper** — No database, no shared state; translates MCP tool calls into backend HTTP requests
 
@@ -67,6 +68,8 @@ Once connected, ask your AI assistant things like:
 > What languages does Levelang support?
 
 > Compare how "I'm worried the new rules might prevent us from finishing on time" translates into German at beginner vs advanced level.
+
+> Look up "avons eu du mal" in "Nous avons eu du mal à trouver une place." as the expression "avoir du mal".
 
 ## Server Configuration
 
@@ -154,7 +157,8 @@ tests/
 ├── test_auth.py      # Auth middleware and config tests
 ├── test_client.py    # HTTP client tests (mocked)
 ├── test_formatting.py
-└── test_tools.py     # Tool integration tests (mocked)
+├── test_tools.py     # Tool integration tests (mocked)
+└── test_word_card.py # lookup: client, card formatting, tool (mocked)
 ```
 
 ## Architecture
@@ -163,6 +167,7 @@ tests/
 MCP Client              levelang-mcp              Levelang Backend
 (Claude, Cursor,   ◄── MCP/stdio ──►   (this)   ─── HTTP ──►   (FastAPI)
  Claude Code)                                     POST /translate
+                                                  POST /words/lookup
                                                   GET /languages/details
                                                   GET /languages/{code}
 ```

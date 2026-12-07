@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import time
+import unicodedata
 
 import httpx
 
@@ -15,6 +17,7 @@ from .formatting import (
     format_language_detail,
     format_language_list,
     format_translation,
+    format_word_card,
 )
 
 
@@ -45,8 +48,8 @@ mcp = FastMCP(
     instructions="Proficiency-calibrated translation service. Translates text at a "
     "specific proficiency level — controlling vocabulary, grammar, and register so "
     "the output is usable by someone at that level. Use the translate tool to "
-    "translate and list_languages to discover available languages, levels, moods, "
-    "and modes.",
+    "translate, list_languages to discover available languages, levels, moods, "
+    "and modes, and lookup to open the word card for a chunk of French.",
     host=settings.mcp_host,
     port=settings.mcp_port,
 )
@@ -139,6 +142,110 @@ async def translate(
         return "Cannot reach the Levelang backend. Check that the service is running."
     except Exception as e:
         return f"Unexpected error: {e}"
+
+
+def _chunk_span(text: str, chunk: str, occurrence: int) -> tuple[int, int] | None:
+    """The span of the nth occurrence of `chunk` in `text` (both NFC), or None."""
+    start = -1
+    for _ in range(max(occurrence, 1)):
+        start = text.find(chunk, start + 1)
+        if start == -1:
+            return None
+    return start, start + len(chunk)
+
+
+@mcp.tool()
+async def lookup(
+    text: str,
+    chunk: str | None = None,
+    span: list[int] | None = None,
+    occurrence: int = 1,
+    english: str | None = None,
+    expression: str | None = None,
+    level: str = "intermediate",
+    mood: str = "casual",
+    mode: str = "written",
+) -> str:
+    """Open the word card for one tapped chunk of a French sentence, as the app will.
+
+    The backend reads the sentence again, finds each unit's dictionary entry, and
+    marks the meaning it has here: by rule (a pronoun's role, the expletive ne),
+    picked by a Decisions request with its probability, or a gloss written for
+    this tap when no sense fits or the unit has no entry. Prints each unit with
+    its Here (or why it has none), the entry's senses numbered with Here marked,
+    any other entries the lookup opened, and the time each stage took.
+
+    Args:
+        text: The French sentence or passage (up to 3,000 characters).
+        chunk: The tapped chunk as it appears in the text, e.g. "avons eu du mal".
+            Give chunk or span, not both.
+        span: The chunk as [start, end] code points in the NFC text, end exclusive,
+            as the translate tool's breakdown gives them.
+        occurrence: Which occurrence of chunk to use when it appears more than once.
+        english: The chunk's English, as the breakdown paired it. Only the meaning
+            pick reads it, and it helps.
+        expression: The expression's dictionary form when the breakdown marked the
+            chunk as one (e.g. "avoir du mal"). The backend checks it again like the
+            breakdown's own groups.
+        level: The result's proficiency level.
+        mood: The result's mood (casual, formal, ...).
+        mode: The result's mode, spoken or written: the analyzer reads spoken French
+            differently.
+
+    Returns:
+        The card as text, with server and round-trip times.
+    """
+    sentence = unicodedata.normalize("NFC", _sanitize_text(text))
+    if (chunk is None) == (span is None):
+        return (
+            "Give the tapped chunk as either chunk (its text) or span ([start, end])."
+        )
+    if span is not None:
+        if len(span) != 2:
+            return "span must be [start, end]."
+        where = (span[0], span[1])
+        tapped = sentence[span[0] : span[1]]
+    else:
+        tapped = unicodedata.normalize("NFC", chunk or "").strip()
+        found = _chunk_span(sentence, tapped, occurrence) if tapped else None
+        if found is None:
+            return f'"{tapped}" is not in the text (occurrence {occurrence}).'
+        where = found
+    group = {"text": tapped, "lemma": expression.strip()} if expression else None
+    started = time.perf_counter()
+    try:
+        card, timing = await levelang.lookup_word(
+            text=sentence,
+            span=where,
+            level=level,
+            mood=mood,
+            mode=mode,
+            english=english,
+            group=group,
+        )
+    except httpx.HTTPStatusError as e:
+        status = e.response.status_code
+        if status == 422:
+            detail = e.response.json().get("detail", "Validation error")
+            return f"Invalid request: {detail}"
+        if status == 403:
+            return "The word card is not included in this key's plan."
+        if status == 429:
+            return "Too many lookups this minute. Wait a moment and try again."
+        if status == 503:
+            return (
+                "Couldn't load this word: the read ran past its budget, the "
+                "pipelines aren't loaded, or the word store failed."
+            )
+        return f"Backend error (HTTP {status}): {e.response.text}"
+    except httpx.TimeoutException:
+        return "Lookup timed out. The backend may be under heavy load."
+    except httpx.ConnectError:
+        return "Cannot reach the Levelang backend. Check that the service is running."
+    except Exception as e:
+        return f"Unexpected error: {e}"
+    round_trip = (time.perf_counter() - started) * 1000
+    return format_word_card(card, sentence, timing, round_trip)
 
 
 @mcp.tool()
